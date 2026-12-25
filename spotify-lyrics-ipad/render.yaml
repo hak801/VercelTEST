@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: spotify-lyrics-ipad
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn api.index:app --host 0.0.0.0 --port $PORT
+    autoDeploy: true

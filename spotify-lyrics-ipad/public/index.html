@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Spotify 가사" />
+  <meta name="theme-color" content="#121212" />
+  <title>Spotify 자동 가사 뷰어 · iPadOS</title>
+
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="/icons/icon-192.png" />
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Dynamic Blurred Album Art Backdrop -->
+  <div id="ambientBg" class="ambient-bg"></div>
+  <div class="ambient-scrim"></div>
+
+  <div class="app-shell">
+    <!-- Top Navigation Bar (iPadOS Safe-Area Aware) -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btnSpotifySetup" class="status-pill idle" type="button" title="Spotify 연결 설정">
+          <span class="status-dot"></span>
+          <span id="statusText">Spotify 연결 필요</span>
+        </button>
+        <span id="sourceBadge" class="meta-badge hidden"></span>
+        <span id="transBadge" class="meta-badge accent hidden"></span>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnWakeLock" class="chip-btn" type="button" title="화면 꺼짐 방지">
+          ☀ 화면유지
+        </button>
+        <button id="btnTranslateToggle" class="chip-btn" type="button" title="외국어 가사 자동 번역 (Gemini)">
+          번역
+        </button>
+        <button id="btnTranslateSettings" class="chip-btn" type="button" title="Gemini 번역 API 설정">
+          Gemini API
+        </button>
+        <button id="btnManualSearch" class="chip-btn" type="button" title="가사 직접 검색 또는 LRC 입력">
+          🔍 가사 검색
+        </button>
+        <button id="btnRefreshLyrics" class="icon-btn" type="button" title="가사 새로고침">
+          ↻
+        </button>
+        <button id="btnPipToggle" class="chip-btn primary-outline" type="button" title="다른 앱 위에 띄우는 화면 속 화면(PiP) 미니 자막">
+          ⧉ PiP 자막
+        </button>
+        <button id="btnProfileModal" class="chip-btn primary" type="button" title="아이패드 홈 화면 설치용 .mobileconfig 프로파일 다운로드">
+          ⬇ 프로파일 설치
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Adaptive Content Area (Landscape 2-Pane / Portrait & Slide Over Stack) -->
+    <main class="workspace">
+      <!-- Left Deck: Album Art, Track Info, Playback & Sync Controls -->
+      <section class="player-deck">
+        <div class="cover-card">
+          <div id="coverPlaceholder" class="cover-placeholder">
+            <svg viewBox="0 0 64 64" aria-hidden="true">
+              <rect x="16" y="22" width="6" height="24" rx="3" fill="#1DB954" />
+              <rect x="29" y="14" width="6" height="36" rx="3" fill="#1ED760" />
+              <rect x="42" y="26" width="6" height="18" rx="3" fill="#1DB954" />
+            </svg>
+          </div>
+          <img id="coverImg" class="cover-img hidden" alt="앨범 커버" crossorigin="anonymous" />
+        </div>
+
+        <div class="track-meta">
+          <h1 id="trackTitle" class="track-title">재생 중인 곡 없음</h1>
+          <p id="trackArtist" class="track-artist">Spotify를 연결하거나 가사 검색으로 바로 시작하세요</p>
+        </div>
+
+        <!-- Timeline Slider -->
+        <div class="timeline-box">
+          <input
+            id="seekSlider"
+            class="seek-slider"
+            type="range"
+            min="0"
+            max="1000"
+            value="0"
+            aria-label="재생 위치"
+          />
+          <div class="time-labels">
+            <span id="timeCurrent">0:00</span>
+            <span id="timeTotal">0:00</span>
+          </div>
+        </div>
+
+        <!-- Media Transport Buttons -->
+        <div class="transport-row">
+          <button id="btnPrev" class="transport-btn" type="button" aria-label="이전 곡">
+            <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+          </button>
+          <button id="btnPlayPause" class="transport-btn play" type="button" aria-label="재생 또는 일시정지">
+            <svg id="iconPlay" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <svg id="iconPause" class="hidden" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+          </button>
+          <button id="btnNext" class="transport-btn" type="button" aria-label="다음 곡">
+            <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+        </div>
+
+        <!-- Per-Track Sync Offset & Font Size Controls -->
+        <div class="utility-grid">
+          <div class="utility-group">
+            <span class="utility-label">싱크 조절</span>
+            <div class="stepper">
+              <button id="btnSyncMinus" type="button">-0.5s</button>
+              <button id="btnSyncReset" type="button" class="mono">0.0s</button>
+              <button id="btnSyncPlus" type="button">+0.5s</button>
+            </div>
+          </div>
+
+          <div class="utility-group">
+            <span class="utility-label">글자 / 자막</span>
+            <div class="stepper">
+              <button id="btnFontMinus" type="button">A-</button>
+              <button id="btnFontPlus" type="button">A+</button>
+              <button id="btnPipLines" type="button" title="PiP 자막 표시 줄 수 전환">PiP 2줄</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Stage: Synchronized Lyrics View -->
+      <section class="lyrics-stage">
+        <div id="lyricsScroll" class="lyrics-scroll">
+          <!-- Empty / Onboarding State -->
+          <div id="emptyState" class="empty-state">
+            <div class="empty-icon">♪</div>
+            <h2 id="emptyTitle">아이패드에서 실시간 싱크 가사를 즐겨보세요</h2>
+            <p id="emptyDesc">
+              상단의 <strong>Spotify 연결 필요</strong> 버튼을 눌러 계정을 연결하면 재생 중인 곡의 가사와 한국어 번역을 자동으로 띄워줍니다.<br />
+              연결 전이라도 <strong>🔍 가사 검색</strong>을 눌러 5개 가사 사이트 검색과 타이머 싱크를 바로 테스트할 수 있습니다.
+            </p>
+            <div class="empty-cta-row">
+              <button id="btnEmptySpotify" class="cta-btn green" type="button">Spotify 계정 연결하기</button>
+              <button id="btnEmptySearch" class="cta-btn dark" type="button">가사 검색으로 먼저 체험</button>
+            </div>
+          </div>
+
+          <!-- Loading State -->
+          <div id="loadingState" class="empty-state hidden">
+            <div class="spinner"></div>
+            <h2>가사를 불러오는 중...</h2>
+            <p>VIBE · NetEase · FLO · LRCLIB · Genius 통합 검색 중</p>
+          </div>
+
+          <!-- Synced / Plain Lyrics List -->
+          <div id="lyricsContainer" class="lyrics-list hidden"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Hidden Canvas & Video for iPadOS Picture-in-Picture (PiP) Floating Subtitle Mode -->
+  <canvas id="pipCanvas" width="960" height="320" class="sr-hidden"></canvas>
+  <video id="pipVideo" playsinline muted class="pip-video-anchor"></video>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- ==================== MODAL 1: SPOTIFY OAUTH PKCE SETUP ==================== -->
+  <div id="modalSpotify" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Spotify 실시간 연동 설정</h3>
+        <button class="modal-close" data-close="modalSpotify" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note">
+          iPadOS는 보안상 타 앱의 미디어 세션을 직접 읽을 수 없어 <strong>Spotify 공식 Web API (무료 Client ID)</strong>로 현재 재생 곡과 싱크를 실시간 연동합니다. (비밀키 불필요)
+        </p>
+
+        <ol class="guide-steps">
+          <li>
+            <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify Developer Dashboard</a>에 로그인 후 <strong>Create app</strong>을 누릅니다.
+          </li>
+          <li>
+            <strong>Redirect URIs</strong> 항목에 아래 주소를 복사해 붙여넣고 저장(Save)합니다:
+            <div class="copy-box">
+              <input id="inputRedirectUri" type="text" readonly />
+              <button id="btnCopyRedirect" class="small-green-btn" type="button">복사</button>
+            </div>
+          </li>
+          <li>
+            발급된 앱의 <strong>Client ID</strong>를 아래에 입력하고 로그인 버튼을 누릅니다.
+          </li>
+        </ol>
+
+        <label class="field-label" for="inputSpotifyClientId">Spotify Client ID</label>
+        <input
+          id="inputSpotifyClientId"
+          class="text-input"
+          type="text"
+          placeholder="예: 3f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+        />
+
+        <div id="spotifyAuthStatus" class="status-banner"></div>
+
+        <!-- Standalone WebClip Token Handoff Helper -->
+        <details class="handoff-details">
+          <summary>프로파일(홈 화면 앱) 로그인 창이 Safari로 따로 열렸나요?</summary>
+          <p class="sub-help">
+            Safari에서 로그인 완료 후 표시된 <strong>연결 코드 복사</strong>를 누른 뒤, 홈 화면 앱에서 아래 버튼을 누르면 즉시 연동됩니다.
+          </p>
+          <div class="handoff-row">
+            <input id="inputTokenPaste" class="text-input" type="text" placeholder="복사한 연결 코드 붙여넣기" />
+            <button id="btnApplyTokenPaste" class="chip-btn primary" type="button">적용</button>
+          </div>
+        </details>
+      </div>
+      <div class="modal-footer">
+        <button id="btnSpotifyLogout" class="chip-btn danger hidden" type="button">연결 해제</button>
+        <div class="spacer"></div>
+        <button class="chip-btn" data-close="modalSpotify" type="button">닫기</button>
+        <button id="btnSpotifyLogin" class="cta-btn green" type="button">Spotify 로그인 연결</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 2: iPAD .MOBILECONFIG PROFILE INSTALL ==================== -->
+  <div id="modalProfile" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>아이패드 프로파일(.mobileconfig) 설치</h3>
+        <button class="modal-close" data-close="modalProfile" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note">
+          이 프로파일을 설치하면 아이패드 홈 화면에 전용 아이콘이 생성되며, 주소창이나 툴바 없는 <strong>전체 화면 독립 앱</strong>으로 바로 실행됩니다.
+        </p>
+
+        <label class="field-label" for="inputProfileLabel">홈 화면 앱 이름</label>
+        <input id="inputProfileLabel" class="text-input" type="text" value="Spotify 가사" maxlength="24" />
+
+        <div class="install-steps-card">
+          <h4>아이패드 설치 순서 (30초 완료)</h4>
+          <ol class="guide-steps compact">
+            <li><strong>Safari</strong>에서 아래 <strong>프로파일 다운로드</strong> 버튼을 누르고 <strong>허용</strong>을 탭합니다.</li>
+            <li>아이패드 <strong>설정(Settings)</strong> 앱을 열면 좌측 상단에 <strong>프로파일이 다운로드됨</strong> 메뉴가 나타납니다.</li>
+            <li>해당 메뉴에서 우측 상단 <strong>설치(Install)</strong>를 누르면 홈 화면에 앱이 생성됩니다!</li>
+          </ol>
+          <p class="sub-help">
+            ※ 이미 입력해 둔 Spotify Client ID가 있다면 프로파일 URL에 자동으로 포함되어 홈 화면 앱에서 다시 입력할 필요가 없습니다.
+          </p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="chip-btn" data-close="modalProfile" type="button">닫기</button>
+        <button id="btnDownloadProfile" class="cta-btn green" type="button">⬇ 프로파일 다운로드 (.mobileconfig)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 3: GEMINI TRANSLATION SETTINGS ==================== -->
+  <div id="modalGemini" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Gemini 외국어 가사 자동 번역 설정</h3>
+        <button class="modal-close" data-close="modalGemini" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note">
+          팝송·외힙·J-Pop 등 외국어 가사를 자동 감지해 원문 아래에 자연스러운 <code>(한국어 번역)</code>을 함께 표시합니다. API 키는 서버로 저장되지 않고 이 아이패드 내부에만 안전하게 보관됩니다.
+        </p>
+
+        <label class="field-label" for="inputGeminiKey">1단계: Gemini API 키</label>
+        <div class="inline-field">
+          <input
+            id="inputGeminiKey"
+            class="text-input"
+            type="password"
+            placeholder="AIzaSy... (Google AI Studio API 키)"
+            autocomplete="off"
+          />
+          <button id="btnLoadGeminiModels" class="chip-btn primary-outline" type="button">모델 불러오기</button>
+        </div>
+
+        <label class="field-label" for="selectGeminiModel">2단계: 사용할 Gemini 모델</label>
+        <div class="inline-field">
+          <select id="selectGeminiModel" class="select-input" disabled>
+            <option value="">먼저 API 키를 입력하고 '모델 불러오기'를 눌러주세요</option>
+          </select>
+          <button id="btnTestGemini" class="chip-btn" type="button">연결 테스트</button>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="chkAutoTranslate" type="checkbox" />
+          <span>외국어 노래 재생 시 자동으로 한국어 번역 표시</span>
+        </label>
+
+        <div id="geminiStatusMsg" class="status-banner"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnClearTransCache" class="chip-btn" type="button">번역 캐시 초기화</button>
+        <div class="spacer"></div>
+        <button class="chip-btn" data-close="modalGemini" type="button">취소</button>
+        <button id="btnSaveGemini" class="cta-btn green" type="button">저장 및 적용</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 4: MANUAL 5-SOURCE SEARCH & LRC INPUT ==================== -->
+  <div id="modalSearch" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card wide">
+      <div class="modal-header">
+        <h3>가사 직접 검색 / LRC 입력</h3>
+        <button class="modal-close" data-close="modalSearch" type="button">✕</button>
+      </div>
+
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="tabOnline" type="button">통합 온라인 검색 (5개 소스)</button>
+        <button class="tab-btn" data-tab="tabCustom" type="button">가사 / LRC 직접 붙여넣기</button>
+      </div>
+
+      <!-- Tab 1: Multi-source Search -->
+      <div id="tabOnline" class="modal-body tab-panel">
+        <div class="inline-field">
+          <input
+            id="inputManualQuery"
+            class="text-input"
+            type="search"
+            placeholder="아티스트 + 곡명 입력 (예: 아이유 밤편지, NewJeans Ditto)"
+          />
+          <button id="btnRunSearch" class="cta-btn green" type="button">검색</button>
+        </div>
+
+        <div id="providerFilterRow" class="filter-chips">
+          <button class="filter-chip active" data-provider="전체" type="button">전체</button>
+          <button class="filter-chip" data-provider="VIBE" type="button">VIBE</button>
+          <button class="filter-chip" data-provider="NetEase" type="button">NetEase</button>
+          <button class="filter-chip" data-provider="FLO" type="button">FLO</button>
+          <button class="filter-chip" data-provider="LRCLIB" type="button">LRCLIB</button>
+          <button class="filter-chip" data-provider="Genius" type="button">Genius</button>
+        </div>
+
+        <div class="search-split">
+          <div id="searchResultsList" class="search-results-list">
+            <div class="search-placeholder">검색어를 입력하고 검색을 눌러주세요.</div>
+          </div>
+          <div id="searchPreviewPane" class="search-preview-pane">
+            <div class="search-placeholder">왼쪽 목록에서 곡을 탭하면 가사 미리보기가 표시됩니다.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Custom Paste -->
+      <div id="tabCustom" class="modal-body tab-panel hidden">
+        <div class="inline-field">
+          <input id="inputCustomTitle" class="text-input" type="text" placeholder="곡 제목 (선택)" />
+          <input id="inputCustomArtist" class="text-input" type="text" placeholder="아티스트 (선택)" />
+        </div>
+        <textarea
+          id="textareaCustomLyrics"
+          class="lyrics-textarea"
+          placeholder="[00:12.30] 타임스탬프가 포함된 LRC 가사 또는 일반 텍스트 가사를 여기에 붙여넣으세요."
+        ></textarea>
+      </div>
+
+      <div class="modal-footer">
+        <button id="btnDeleteSavedLyrics" class="chip-btn danger" type="button">저장된 가사 초기화</button>
+        <div class="spacer"></div>
+        <button class="chip-btn" data-close="modalSearch" type="button">닫기</button>
+        <button id="btnApplySelectedLyrics" class="cta-btn green" type="button">이 가사 적용하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 5: OAUTH STANDALONE HANDOFF BANNER ==================== -->
+  <div id="modalHandoff" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Spotify 로그인 완료!</h3>
+        <button class="modal-close" data-close="modalHandoff" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note">
+          현재 창에서도 바로 사용할 수 있으며, 만약 <strong>아이패드 홈 화면에 설치한 프로파일 앱</strong>에서 로그인을 시작하셨다면 아래 버튼을 눌러 연결 코드를 복사한 뒤 홈 화면 앱에 붙여넣어 주세요.
+        </p>
+        <button id="btnCopyHandoffCode" class="cta-btn green full-width" type="button">
+          📋 홈 화면 앱용 연결 코드 복사하기
+        </button>
+      </div>
+      <div class="modal-footer">
+        <button class="chip-btn" data-close="modalHandoff" type="button">이 화면에서 계속 사용</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
